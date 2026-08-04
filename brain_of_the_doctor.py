@@ -10,9 +10,9 @@ import mimetypes
 load_dotenv()
 
 
-def encode_file(filepath):
-    with open(filepath, 'rb') as file:
-        return base64.b64encode(file.read()).decode('utf-8')
+# def encode_file(filepath):
+#     with open(filepath, 'rb') as file:
+#         return base64.b64encode(file.read()).decode('utf-8')
 
 def get_media_type(filepath, fallback):
     media_type,_ = mimetypes.guess_type(filepath)
