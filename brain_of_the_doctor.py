@@ -2,7 +2,7 @@
 
 from anthropic.types import base64_pdf_source
 import base64
-import anthropic
+from groq import Groq
 from dotenv import load_dotenv
 import os
 import mimetypes
@@ -18,8 +18,47 @@ def get_media_type(filepath, fallback):
     media_type,_ = mimetypes.guess_type(filepath)
     return media_type or fallback
 
-def brain_of_the_doctor(patient_text, image_filepath= None, video_filepath= None):
-    minimax_api_key = os.environ.get("MINIMAX_API_KEY")
+
+def prepare_media_content(image_filepath= None, video_filepath=None):
+    """
+    Build the base64-encoded media content block(imageor video) that will be 
+    attached to the prompt.
+
+    This is split out from brain_of_the_doctor() on purpose: reading+base64
+    encoding a file is pure I/O/CPU work that does NOT depend on the patient's
+    transcribed text, so main.py can run this concurrently (in a worker thread) alongside the audio
+    transcription call instead of waiting for the transcription to finish first.
+
+    
+    """
+    # Groq does not currently support video files natively in its vision models.
+    # We will only process the image if it is provided.
+    if image_filepath:
+        media_type = get_media_type(image_filepath, 'image/png')
+        base64_data = encode_file(image_filepath)
+        return {
+            'type': 'image_url',
+            'image_url': {
+                'url': f'data:{media_type};base64,{base64_data}',
+            },
+        }
+    return None
+
+
+
+def brain_of_the_doctor(patient_text, image_filepath= None, video_filepath= None, media_content= None):
+    """
+    Args:
+        patient_text: transcribed patient speech.
+        image_filepath/ video_filepath: used only if media_content is not
+        already  provided(kept for backwards compatibility/ standalone use).
+        media_content: a pre-built content block from prepare_media_content().
+        pass this in when you've already encoded the media elsewhere
+        (e.g. in parallel with transcription) so we don't ecnode it twice.
+    
+    """
+
+    groq_api_key = os.environ.get("GROQ_API_KEY")
 
     prompt = (
     "You are a confident, natural doctor specializing in skin care. Speak with the reassurance, clarity, and authority of a real doctor. "
@@ -29,40 +68,18 @@ def brain_of_the_doctor(patient_text, image_filepath= None, video_filepath= None
     f"Patient text: {patient_text}"
 )
 
-    media_content = None
+    if media_content is None:
+        media_content = prepare_media_content(image_filepath, video_filepath)
 
-    if video_filepath:
-        media_content = {
-            "type": "video",
-            "source": {
-                "type": "base64",
-                "media_type": get_media_type(video_filepath, "video/mp4"),
-                "data": encode_file(video_filepath),
-            },
-        }
-    elif image_filepath:
-        media_content = {
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": get_media_type(image_filepath, "image/png"),
-                "data": encode_file(image_filepath),
-            },
-        }
-
-    client = anthropic.Anthropic(
-        api_key=minimax_api_key,
-        base_url=os.environ.get("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic"),
-    )
+    client = Groq(api_key=groq_api_key)
     
     # Build content list
-    messages_content = []
+    messages_content = [{"type": "text", "text": prompt}]
     if media_content:
         messages_content.append(media_content)
-    messages_content.append({"type": "text", "text": prompt})
 
-    response = client.messages.create(
-        model=os.environ.get("MINIMAX_MODEL", "MiniMax-M3"),
+    response = client.chat.completions.create(
+        model=os.environ.get("GROQ_VISION_MODEL", "llama-3.2-11b-vision-preview"),
         max_tokens=1000,
         messages=[
             {
@@ -72,13 +89,13 @@ def brain_of_the_doctor(patient_text, image_filepath= None, video_filepath= None
         ],
     )
 
-    doctors_response_in_text = response.content[0].text
+    doctors_response_in_text = response.choices[0].message.content
 
     return doctors_response_in_text
 
 
 
-def prepare_media_content(image_file)    
+   
 
 
 # #step2: create client
