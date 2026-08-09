@@ -47,7 +47,7 @@ def init_db() -> None:
         )
         '''
     ) 
-    conn.excute(
+    conn.execute(
         'CREATE INDEX IF NOT EXISTS idx_query_history_username ON query_history(username)'
     )    
     conn.commit()
@@ -99,9 +99,9 @@ def get_history(username: str, limit: int = 50)-> list[dict]:
         {
             'id':  r[0],
             'username': r[1],
-            'create_at': r[3],
-            'patient_text': r[4],
-            'doctor_text': r[5],
+            'created_at': r[2],
+            'patient_text': r[3],
+            'doctor_text': r[4],
             'audio_url': r[5],
             'had_image': bool(r[6]),
             'had_video': bool(r[7]),
